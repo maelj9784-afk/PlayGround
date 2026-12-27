@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <title>Block Pursuit</title>
+  <style>
+    :*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#11151d;color:#fff;font-family:Impact,"Arial Black",sans-serif;touch-action:none}
+    canvas{display:block;width:100vw;height:100vh}
+    #hud{position:fixed;inset:0;pointer-events:none;text-shadow:2px 3px 0 #0a0d12}
+    .topbar{position:absolute;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);width:min(680px,calc(100% - 24px));display:flex;justify-content:space-between;align-items:flex-start}
+    .brand{font-size:clamp(16px,3vw,25px);letter-spacing:2px;color:#e8d99a}.brand b{color:#f1c40f}.wanted{margin-top:7px;display:flex;gap:5px}.star{font-size:24px;color:#4a4a42;filter:drop-shadow(2px 2px 0 #111)}.star.on{color:#ffd43b}
+    .score{text-align:right}.score small{display:block;color:#9fb3b5;font-family:Arial,sans-serif;font-weight:800;font-size:11px}.score span{font-size:clamp(20px,4vw,32px);color:#fff}
+    #center{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);text-align:center;pointer-events:auto;display:none}.panel{min-width:min(440px,calc(100vw - 32px));padding:22px 28px;background:rgba(13,17,24,.92);border:2px solid #e9d88f;box-shadow:8px 8px 0 rgba(0,0,0,.55)}
+    h1{margin:0 0 8px;font-size:clamp(34px,8vw,66px);letter-spacing:3px;color:#f3cb45}.panel p{margin:8px 0 16px;font-family:Arial,sans-serif;font-weight:700;color:#bbc9c7}.panel button{font-family:Impact,"Arial Black",sans-serif;font-size:18px;letter-spacing:1px;padding:12px 22px;border:0;background:#f1c40f;color:#17191b;box-shadow:4px 4px 0 #0a0b0d;cursor:pointer}.panel button:active{transform:translate(3px,3px);box-shadow:1px 1px 0 #0a0b0d}
+    #heat{position:absolute;left:20px;bottom:24px;width:150px}.meter{height:10px;background:#242a32;border:2px solid #111;overflow:hidden}.meter div{height:100%;width:0;background:linear-gradient(90deg,#f1c40f,#e74c3c)}
+    .controls{position:absolute;right:18px;bottom:18px;display:none;gap:10px}.control{pointer-events:auto;width:68px;height:68px;border:3px solid rgba(255,255,255,.35);border-radius:50%;background:rgba(20,27,34,.58);color:white;font-size:28px;text-shadow:1px 2px 0 #111}.control:active{background:rgba(241,196,15,.7)}
+    .steer{position:absolute;left:16px;bottom:16px;display:none;gap:10px}.steer .control{border-radius:12px}
+    @media(pointer:coarse),(max-width:760px){.controls{display:flex}.steer{display:flex}.controls .control{width:58px;height:58px}.steer .control{width:58px;height:58px}#heat{bottom:86px}.topbar{align-items:flex-start}}
+  </style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud"><div class="topbar"><div><div class="brand">BLOCK <b>PURSUIT</b></div><div class="wanted" id="wanted"></div></div><div class="score"><small>SCORE</small><span id="score">000000</span></div></div>
+<div id="heat"><div class="meter"><div id="meter"></div></div></div>
+<div id="center"><div class="panel"><h1 id="title">WASTED</h1><p id="message">The cops got you.</p><button id="again">TRY AGAIN</button></div></div>
+<div class="steer"><button class="control" id="left">◀</button><button class="control" id="right">▶</button></div><div class="controls"><button class="control" id="brake">▼</button><button class="control" id="gas">▲</button></div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');let W,H,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
+const keys={};
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const wanted=document.getElementById('wanted');for(let i=0;i<5;i++){let s=document.createElement('span');s.className='star';s.textContent='★';wanted.appendChild(s)}
+function stars(n){[...wanted.children].forEach((s,i)=>s.classList.toggle('on',i<n))}
+const world={w:2200,h:2200};
+let car,cops,props,particles,score,heat,heatTime,gameOver,cam;
+function reset(){car={x:1100,y:1620,a:0,v:0,r:20,health:100};cops=[];props=[];particles=[];score=0;heat=1;heatTime=0;gameOver=false;document.getElementById('center').style.display='none';
+// parked cars and barriers
+for(let i=0;i<30;i++){let road=(i%2?1:0);props.push({x:road?330+(i%5)*180:170+(i%6)*330,y:road?220+(i%6)*240:520+(i%5)*290,type:i%7===0?'barrier':'car',a:i%2?Math.PI/2:0})}spawnCop(true);spawnCop(true)}
+function spawnCop(initial=false){let side=Math.floor(Math.random()*4),x,y,a;if(side===0){x=car.x+(Math.random()-.5)*700;y=car.y-700;a=Math.PI/2}else if(side===1){x=car.x+(Math.random()-.5)*700;y=car.y+700;a=-Math.PI/2}else if(side===2){x=car.x-700;y=car.y+(Math.random()-.5)*700;a=0}else{x=car.x+700;y=car.y+(Math.random()-.5)*700;a=Math.PI}cops.push({x:Math.max(250,Math.min(world.w-250,x)),y:Math.max(250,Math.min(world.h-250,y)),a,v:0,flash:Math.random()*6})}
+function roadAt(x,y){const roads=[];for(let p=240;p<world.w;p+=480)roads.push(p);let rx=roads.some(p=>Math.abs(x-p)<90),ry=roads.some(p=>Math.abs(y-p)<90);return rx||ry}
+function update(dt){if(gameOver)return;
+const up=keys.w||keys.arrowup||keys.gas,down=keys.s||keys.arrowdown||keys.brake,left=keys.a||keys.arrowleft||keys.left,right=keys.d||keys.arrowright||keys.right;
+if(up)car.v+=145*dt;if(down)car.v-=210*dt;car.v*=Math.pow(up?.985:.982,dt*60);car.v=Math.max(-100,Math.min(240,car.v));if(Math.abs(car.v)>5){car.a+=((right?1:0)-(left?1:0))*2.2*dt*(car.v/170)}
+let nx=car.x+Math.sin(car.a)*car.v*dt,ny=car.y-Math.cos(car.a)*car.v*dt;if(nx>220&&nx<world.w-220&&ny>220&&ny<world.h-220)if(!barrierHit(nx,ny)){car.x=nx;car.y=ny}else car.v*=-.25;
+score+=Math.abs(car.v)*dt*.08;heatTime+=dt;if(heatTime>4&&heat<5){heatTime=0;heat++}stars(Math.min(5,heat));
+for(let i=cops.length-1;i>=0;i--){let c=cops[i],dx=car.x-c.x,dy=car.y-c.y,target=Math.atan2(dx,-dy),diff=Math.atan2(Math.sin(target-c.a),Math.cos(target-c.a));c.a+=Math.max(-2,Math.min(2,diff))*dt*1.7;c.v+=75*dt;c.v=Math.min(190,c.v);let cx=c.x+Math.sin(c.a)*c.v*dt,cy=c.y-Math.cos(c.a)*c.v*dt;if(!barrierHit(cx,cy)){c.x=cx;c.y=cy}else c.a+=2;c.flash+=dt;if(Math.hypot(dx,dy)<36){car.health-=28*dt;if(car.health<=0)end(false)}}
+if(cops.length<heat+1&&Math.random()<dt*.12)spawnCop();
+if(Math.random()<dt*.8)particles.push({x:car.x-Math.sin(car.a)*22,y:car.y+Math.cos(car.a)*22,a:Math.random()*6.28,s:15+Math.random()*20,l:1});
+for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.l-=dt;p.x+=Math.cos(p.a)*p.s*dt;p.y+=Math.sin(p.a)*p.s*dt;if(p.l<=0)particles.splice(i,1)}
+document.getElementById('score').textContent=Math.floor(score).toString().padStart(6,'0');document.getElementById('meter').style.width=Math.min(100,car.health)+'%';}
+function barrierHit(x,y){for(const p of props){if(p.type==='barrier'&&Math.hypot(x-p.x,y-p.y)<28)return true;if(p.type==='car'&&Math.hypot(x-p.x,y-p.y)<38)return true}return false}
+function end(won){gameOver=true;document.getElementById('title').textContent=won?'ESCAPED':'WASTED';document.getElementById('message').textContent=won?'You lost the tail.':'The cops got you.';document.getElementById('center').style.display='block'}
+function draw(){ctx.fillStyle='#202d2b';ctx.fillRect(0,0,W,H);cam={x:car.x-W/2,y:car.y-H/2};ctx.save();ctx.translate(-cam.x,-cam.y);
+// city ground
+ctx.fillStyle='#3a3934';ctx.fillRect(0,0,world.w,world.h);for(let x=240;x<world.w;x+=480){ctx.fillStyle='#25282a';ctx.fillRect(x-88,0,176,world.h);ctx.fillStyle='#b6a75a';for(let y=30;y<world.h;y+=72){ctx.fillRect(x-3,y,6,38)}}for(let y=240;y<world.h;y+=480){ctx.fillStyle='#25282a';ctx.fillRect(0,y-88,world.w,176);ctx.fillStyle='#b6a75a';for(let x=30;x<world.w;x+=72){ctx.fillRect(x,y-3,38,6)}}
+// blocks
+for(let bx=0;bx<world.w;bx+=480)for(let by=0;by<world.h;by+=480){ctx.fillStyle='#55544d';ctx.fillRect(bx+98,by+98,284,284);ctx.fillStyle='#77756d';ctx.fillRect(bx+115,by+115,250,250);ctx.fillStyle='#41433f';ctx.fillRect(bx+132,by+132,216,216);ctx.fillStyle='#303a35';ctx.fillRect(bx+145,by+145,190,55);ctx.fillStyle='#d0c5a1';ctx.fillRect(bx+145,by+215,190,8)}
+// props
+for(const p of props){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a);if(p.type==='car'){ctx.fillStyle='#a64038';ctx.fillRect(-17,-31,34,62);ctx.fillStyle='#c8d1c7';ctx.fillRect(-12,-19,24,23)}else{ctx.fillStyle='#d79932';ctx.fillRect(-30,-7,60,14);ctx.fillStyle='#eee';for(let i=-24;i<25;i+=16)ctx.fillRect(i,-7,7,14)}ctx.restore()}
+for(const p of particles){ctx.globalAlpha=Math.max(0,p.l);ctx.fillStyle='#d6d0bd';ctx.beginPath();ctx.arc(p.x,p.y,p.s*.18,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+for(const c of cops){ctx.save();ctx.translate(c.x,c.y);ctx.rotate(c.a);ctx.fillStyle='#dce3e5';ctx.fillRect(-18,-30,36,60);ctx.fillStyle='#202d43';ctx.fillRect(-18,-30,36,22);ctx.fillStyle=c.flash%0.3<.15?'#ff2b35':'#2c70d8';ctx.fillRect(-13,-29,26,5);ctx.restore()}
+ctx.save();ctx.translate(car.x,car.y);ctx.rotate(car.a);ctx.fillStyle='#f1c40f';ctx.fillRect(-19,-32,38,64);ctx.fillStyle='#242a31';ctx.fillRect(-15,-19,30,26);ctx.fillStyle='#17191b';ctx.fillRect(-21,-22,5,16);ctx.fillRect(16,-22,5,16);ctx.fillRect(-21,12,5,16);ctx.fillRect(16,12,5,16);ctx.restore();ctx.restore();
+requestAnimationFrame(loop)}
+let last=performance.now();function loop(t){let dt=Math.min(.033,(t-last)/1000);last=t;update(dt);draw()}reset();loop(performance.now());
+document.getElementById('again').onclick=reset;
+// bind coarse controls
+for(const [id,key] of [['left','left'],['right','right'],['gas','gas'],['brake','brake']]){let el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();keys[key]=true});el.addEventListener('pointerup',()=>keys[key]=false);el.addEventListener('pointercancel',()=>keys[key]=false)}
+</script>
+</body>
+</html>
